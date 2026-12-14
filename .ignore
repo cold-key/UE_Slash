@@ -1,0 +1,67 @@
+# 原有项目目录屏蔽（保留）
+/.git/
+/Assets/
+/SourceArt/
+/Plugins/VisualStudioTools/azure-pipelines/
+/Plugins/VisualStudioTools/Docs/
+/Plugins/VisualStudioTools/Scripts/
+
+# 构建与 IDE 缓存
+Binaries/
+Intermediate/
+DerivedDataCache/
+Saved/
+Build/
+.vs/
+.vscode/
+.idea/
+*.sln
+*.slnx
+*.pdb
+*.log
+
+# 二进制资产
+Content/
+# 若后续在 Content/ 下新增纯文本脚本或配表目录，可改为白名单放行（保持下方二进制屏蔽规则不变）：
+# Content/*
+# !Content/Data/
+# !Content/Scripts/
+Plugins/*/Content/
+Plugins/*/Resources/
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+*.uasset
+*.umap
+*.uexp
+*.ubulk
+*.pak
+*.ucas
+*.utoc
+
+# 媒体与预编译二进制
+*.fbx
+*.obj
+*.blend
+*.png
+*.jpg
+*.tga
+*.exr
+*.psd
+*.wav
+*.mp3
+*.ogg
+*.mp4
+*.dll
+*.lib
+*.so
+*.a
+*.exe
+
+# 第三方与商城目录
+Source/ThirdParty/
+Plugins/Marketplace/
+
+# 显式放行核心源码与配置
+!Source/
+!Config/
+!*.uproject
