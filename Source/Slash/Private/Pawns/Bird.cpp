@@ -6,6 +6,8 @@
 #include<Components/SkeletalMeshComponent.h>
 #include<Camera/CameraComponent.h>
 #include "Components/CapsuleComponent.h"
+#include "Components/InputComponent.h"
+#include "Engine/Engine.h"
 #include "GameFramework/SpringArmComponent.h"
 
 

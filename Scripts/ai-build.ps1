@@ -4,7 +4,9 @@ param(
 	[string]$Platform = 'Win64',
 	[string]$Configuration = 'Development',
 	[string]$ProjectPath,
-	[string]$EngineDir = $(if ($env:UE_ROOT) { $env:UE_ROOT } else { '<SET_UE_ROOT_OR_ENGINE_DIR>' })
+	[string]$EngineDir = $(if ($env:UE_ROOT) { $env:UE_ROOT } else { '<SET_UE_ROOT_OR_ENGINE_DIR>' }),
+	[switch]$GenerateClangDatabase,
+	[switch]$SkipClangCodeGen
 )
 
 Set-StrictMode -Version Latest
@@ -70,6 +72,20 @@ $BuildArgs = @(
 	'-Quiet'
 )
 
+if ($GenerateClangDatabase) {
+	# Use the editor's Windows toolchain even when standalone LLVM is not installed.
+	$DatabaseDir = Join-Path $ProjectRoot 'Saved\Clangd'
+	New-Item -ItemType Directory -Path $DatabaseDir -Force | Out-Null
+	$LogPath = Join-Path $LogDir 'ai_clang_database.log'
+	$BuildArgs += @(
+		'-Mode=GenerateClangDatabase',
+		'-Compiler=Default',
+		"-OutputDir=$DatabaseDir",
+		'-OutputFilename=ubt.json'
+	)
+	if ($SkipClangCodeGen) { $BuildArgs += '-NoExecCodeGenActions' }
+}
+
 $PrevEap = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 try {
@@ -90,7 +106,8 @@ finally {
 }
 
 if ($ExitCode -eq 0) {
-	Write-Output 'BUILD_SUCCESS'
+	if ($GenerateClangDatabase) { Write-Output 'CLANG_DATABASE_SUCCESS' }
+	else { Write-Output 'BUILD_SUCCESS' }
 	exit 0
 }
 
@@ -131,5 +148,5 @@ if ($FilteredLines.Count -eq 0) {
 }
 
 $FilteredLines | ForEach-Object { Write-Output $_ }
-Write-Output 'Full build log: Saved\Logs\ai_build_full.log'
+Write-Output "Full build log: Saved\Logs\$(Split-Path -Leaf $LogPath)"
 exit $ExitCode
