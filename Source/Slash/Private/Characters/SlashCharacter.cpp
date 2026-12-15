@@ -6,6 +6,7 @@
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GroomComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Items/Item.h"
 
@@ -68,6 +69,7 @@ void ASlashCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComp
 
 void ASlashCharacter::MoveToForward(float value)
 {
+	if(attackState == ESlashCharacteAttackState::Attacking) return;
 	if (Controller && value != 0.f) {
 		FRotator controlRotation = GetControlRotation();
 		FRotator yawRotation = FRotator(0.f, controlRotation.Yaw, 0.f);
@@ -78,6 +80,7 @@ void ASlashCharacter::MoveToForward(float value)
 
 void ASlashCharacter::MoveToRight(float value)
 {
+	if(attackState == ESlashCharacteAttackState::Attacking) return;
 	if (Controller && value != 0.f) {
 		FRotator controlRotation = GetControlRotation();
 		FRotator yawRotation = FRotator(0.f, controlRotation.Yaw, 0.f);
@@ -117,20 +120,58 @@ void ASlashCharacter::onPressE()
 
 void ASlashCharacter::onAttack()
 {
-	if (GEngine) {
-		GEngine->AddOnScreenDebugMessage(-1,60.f, FColor::Blue,FString("On Enter ASlashCharacter::OnAttack"));
-	}
-	if (equipState == ESlashCharacterEquipState::Equiped && attackState == ESlashCharacteAttackState::NoAttacking) {
-		UAnimInstance* animInstance =  GetMesh()->GetAnimInstance();
-		if (animInstance && attackMontage) {
-			animInstance->Montage_Play(attackMontage);
-			int32 random = FMath::RandRange(1,3);
-			const int32 AttackIndex = FMath::RandRange(1, 3);
-			const FName SectionName(*FString::Printf(TEXT("Attack%d"), AttackIndex));
-			animInstance->Montage_JumpToSection(SectionName);
+	TryStartAttack();
+}
 
-			SetAttackState(ESlashCharacteAttackState::Attacking);
-		}
+bool ASlashCharacter::TryStartAttack()
+{
+	if (equipState != ESlashCharacterEquipState::Equiped || attackState != ESlashCharacteAttackState::NoAttacking)
+	{
+		return false;
+	}
+
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	UAnimInstance* AnimInstance = MeshComp ? MeshComp->GetAnimInstance() : nullptr;
+	if (!AnimInstance || !attackMontage)
+	{
+		return false;
+	}
+
+	if (AnimInstance->Montage_Play(attackMontage) <= 0.f)
+	{
+		return false;
+	}
+
+	const int32 AttackIndex = FMath::RandRange(1, 3);
+	const FName SectionName(*FString::Printf(TEXT("Attack%d"), AttackIndex));
+	AnimInstance->Montage_JumpToSection(SectionName, attackMontage);
+
+	// Gameplay owns the full attack lifecycle: reset state when the montage blends out or is interrupted.
+	FOnMontageBlendingOutStarted BlendingOutDelegate;
+	BlendingOutDelegate.BindUObject(this, &ASlashCharacter::OnAttackMontageBlendingOut);
+	AnimInstance->Montage_SetBlendingOutDelegate(BlendingOutDelegate, attackMontage);
+
+	FOnMontageEnded EndedDelegate;
+	EndedDelegate.BindUObject(this, &ASlashCharacter::OnAttackMontageEnded);
+	AnimInstance->Montage_SetEndDelegate(EndedDelegate, attackMontage);
+
+	SetAttackState(ESlashCharacteAttackState::Attacking);
+	return true;
+}
+
+void ASlashCharacter::OnAttackMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage == attackMontage)
+	{
+		SetAttackState(ESlashCharacteAttackState::NoAttacking);
+	}
+}
+
+void ASlashCharacter::OnAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted)
+{
+	if (Montage == attackMontage)
+	{
+		SetAttackState(ESlashCharacteAttackState::NoAttacking);
 	}
 }
 

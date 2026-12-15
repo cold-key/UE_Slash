@@ -25,14 +25,17 @@ public:
 
 	void SetItemPtr(AItem* InItem) { itemPtr = InItem; };
 
+	UFUNCTION(BlueprintCallable, Category = "Combat")
+	bool TryStartAttack();
+
 	UFUNCTION(BlueprintPure)
-	ESlashCharacterEquipState GetEquipState() { return equipState; };
+	ESlashCharacterEquipState GetEquipState() const { return equipState; };
 
 	UFUNCTION(BlueprintCallable)
 	void SetEquipState(ESlashCharacterEquipState nextState) { equipState = nextState; };
 
 	UFUNCTION(BlueprintPure)
-	ESlashCharacteAttackState GetAttackState() { return attackState; };
+	ESlashCharacteAttackState GetAttackState() const { return attackState; };
 
 	UFUNCTION(BlueprintCallable)
 	void SetAttackState(ESlashCharacteAttackState nextState) { attackState = nextState; };
@@ -50,6 +53,8 @@ protected:
 	void onAttack();
 
 private:
+	void OnAttackMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
+	void OnAttackMontageEnded(UAnimMontage* Montage, bool bInterrupted);
 
 	UPROPERTY(VisibleAnywhere)
 	USpringArmComponent* springArmCom;

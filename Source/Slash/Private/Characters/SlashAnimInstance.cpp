@@ -6,47 +6,72 @@
 void USlashAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
-	UpdateCharacterData();
+	GatherCharacterSnapshot();
+	UpdateDerivedAnimationData();
 }
 
 void USlashAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeUpdateAnimation(DeltaSeconds);
-	UpdateCharacterData();
+	GatherCharacterSnapshot();
+}
+
+void USlashAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
+	UpdateDerivedAnimationData();
 }
 
 void USlashAnimInstance::NativeUninitializeAnimation()
 {
 	Super::NativeUninitializeAnimation();
-	SlashCharacter = nullptr;
+	CachedCharacter = nullptr;
 	ResetCharacterData();
 }
 
-void USlashAnimInstance::UpdateCharacterData()
+void USlashAnimInstance::GatherCharacterSnapshot()
 {
 	APawn* Pawn = TryGetPawnOwner();
-	if (!IsValid(SlashCharacter) || SlashCharacter.Get() != Pawn)
+	if (!IsValid(CachedCharacter) || CachedCharacter.Get() != Pawn)
 	{
-		SlashCharacter = Cast<ASlashCharacter>(Pawn);
+		CachedCharacter = Cast<ASlashCharacter>(Pawn);
 	}
 
-	if (!IsValid(SlashCharacter))
+	if (!IsValid(CachedCharacter))
 	{
-		ResetCharacterData();
+		SnapshotVelocity = FVector::ZeroVector;
+		bSnapshotIsFalling = false;
+		SnapshotEquipState = ESlashCharacterEquipState::Unequiped;
+		SnapshotAttackState = ESlashCharacteAttackState::NoAttacking;
 		return;
 	}
 
-	const UCharacterMovementComponent* Movement = SlashCharacter->GetCharacterMovement();
-	Speed = IsValid(Movement) ? Movement->Velocity.Size2D() : 0.0;
-	isFalling = IsValid(Movement) && Movement->IsFalling();
-	EquipState = SlashCharacter->GetEquipState();
-	AttackState = SlashCharacter->GetAttackState();
+	const UCharacterMovementComponent* Movement = CachedCharacter->GetCharacterMovement();
+	SnapshotVelocity = IsValid(Movement) ? Movement->Velocity : FVector::ZeroVector;
+	bSnapshotIsFalling = IsValid(Movement) && Movement->IsFalling();
+	SnapshotEquipState = CachedCharacter->GetEquipState();
+	SnapshotAttackState = CachedCharacter->GetAttackState();
+}
+
+void USlashAnimInstance::UpdateDerivedAnimationData()
+{
+	Speed = SnapshotVelocity.Size2D();
+	isFalling = bSnapshotIsFalling;
+	EquipState = SnapshotEquipState;
+
+	bShouldMove = Speed > MoveSpeedThreshold;
+	bIsIdle = !bShouldMove;
+	bIsGrounded = !isFalling;
+	bIsAttacking = SnapshotAttackState == ESlashCharacteAttackState::Attacking;
+	bEnableFootIK = bIsGrounded && bIsIdle;
+	FootIKAlpha = bEnableFootIK ? 1.0f : 0.0f;
 }
 
 void USlashAnimInstance::ResetCharacterData()
 {
-	Speed = 0.0;
-	isFalling = false;
-	EquipState = ESlashCharacterEquipState::Unequiped;
-	AttackState = ESlashCharacteAttackState::NoAttacking;
+	SnapshotVelocity = FVector::ZeroVector;
+	bSnapshotIsFalling = false;
+	SnapshotEquipState = ESlashCharacterEquipState::Unequiped;
+	SnapshotAttackState = ESlashCharacteAttackState::NoAttacking;
+	UpdateDerivedAnimationData();
 }

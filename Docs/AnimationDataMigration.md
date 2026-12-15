@@ -1,71 +1,71 @@
-# 将动画数据准备移到 C++
+# 角色动画架构：C++ 单向数据流与 AnimGraph 分层
 
-这次改造将 `ABP_SlashCharacter` 的父类从 `UAnimInstance` 改为 `USlashAnimInstance`。C++ 每帧准备角色数据，原来的 AnimGraph、状态机、动画混合和脚部 IK 继续使用这些数据。
+`ABP_SlashCharacter` 继承自 `USlashAnimInstance`，遵循商业 UE5 项目的单向分层边界：Gameplay 管状态闭环，AnimInstance C++ 管快照与语义推导，`ABP_SlashCharacter` 只保留声明式 AnimGraph（`EventGraph` 保持完全为空）。
 
-## 1. 从新增类看职责
-
-- `Source/Slash/Public/Characters/SlashAnimInstance.h`：声明动画参数及生命周期方法。
-- `Source/Slash/Private/Characters/SlashAnimInstance.cpp`：获取角色并更新参数。
-
-继承关系是：
+## 1. 分层与职责边界
 
 ```text
-UAnimInstance
-    └── USlashAnimInstance             C++：准备数据
-            └── ABP_SlashCharacter     蓝图：组织和计算动画姿势
+Gameplay 层：ASlashCharacter (C++)
+    │  持有移动、装备、攻击蒙太奇全生命周期（播发 + BlendingOut/Ended 复位）
+    ▼  单向只读（严禁 AnimBP 反向修改角色状态）
+AnimInstance 层：USlashAnimInstance (C++)
+    │  Game Thread 采快照 → Worker Thread 推导 Fast-Path 语义布尔与 IK 参数
+    ▼  BlueprintReadOnly + Transient
+AnimBlueprint 层：ABP_SlashCharacter (蓝图)
+    ├─ EventGraph：空（0 节点，无 Tick、无 AnimNotify 反向回写）
+    └─ AnimGraph：状态机拓扑 + LinkedAnimGraph (ABP_Echo_Foot_Trace) + DefaultSlot
 ```
 
-角色 Mesh 的 Anim Class 仍然是 `ABP_SlashCharacter`。不要把它改成裸的 `SlashAnimInstance`，后者没有角色的动画图。
+- `Source/Slash/Public/Characters/SlashCharacter.h` / `Private/Characters/SlashCharacter.cpp`：`TryStartAttack()` 统一负责播放 `attackMontage`、随机跳转 `Attack1`～`Attack3` Section，并绑定 `OnAttackMontageBlendingOut` 与 `OnAttackMontageEnded` 委托，无论正常播完还是被中途打断都会可靠复位 `attackState = NoAttacking`。
+- `Source/Slash/Public/Characters/SlashAnimInstance.h` / `Private/Characters/SlashAnimInstance.cpp`：私有缓存 `CachedCharacter`（不暴露给蓝图），分两阶段更新动画参数。
+- 角色 Mesh 的 Anim Class 仍是 `ABP_SlashCharacter`，不要改成裸的 `USlashAnimInstance`。
 
-## 2. 理解四个属性
+## 2. 属性分类（原始字段 + 语义派生）
 
-| 属性 | C++ 类型 | 数据来源 |
+| 属性 | C++ 类型 | 阶段与用途 |
 | --- | --- | --- |
-| `Speed` | `double` | `CharacterMovement->Velocity.Size2D()` |
-| `isFalling` | `bool` | `CharacterMovement->IsFalling()` |
-| `EquipState` | `ESlashCharacterEquipState` | 角色的 `GetEquipState()` |
-| `AttackState` | `ESlashCharacteAttackState` | 角色的 `GetAttackState()` |
+| `Speed` | `double` | 水平速度 `SnapshotVelocity.Size2D()`，保留供 `ABP_Echo_Foot_Trace` 等绑定 |
+| `isFalling` | `bool` | 空中状态，保留供 `MainMachine (InGround -> InSky)` 与 `ABP_Echo_Foot_Trace` |
+| `EquipState` | `ESlashCharacterEquipState` | 装备姿态，供 `SportMachine -> Idle` 的 `BlendListByEnum` 切换动作 |
+| `bShouldMove` | `bool` | `Speed > MoveSpeedThreshold`，Fast-Path 驱动 `Idle -> Run` 及落地早断 |
+| `bIsIdle` | `bool` | `!bShouldMove`，Fast-Path 驱动 `Run -> Idle` |
+| `bIsGrounded` | `bool` | `!isFalling`，Fast-Path 驱动 `InSky -> InFalling`（消除蓝图 `NOT` 节点） |
+| `bIsAttacking` | `bool` | 只读攻击语义标记，供未来动画图按需读取 |
+| `bEnableFootIK` | `bool` | `bIsGrounded && bIsIdle`，集中收敛站立脚部 IK 启用条件 |
+| `FootIKAlpha` | `float` | `bEnableFootIK ? 1.0f : 0.0f`，可直接对接 Control Rig Alpha |
+| `MoveSpeedThreshold` | `double` | `EditDefaultsOnly` 可调阈值（默认 `KINDA_SMALL_NUMBER`），集中在 C++ 维护 |
 
-原蓝图中的 `Speed` 是双精度浮点数，这里保留 `double`，避免改变动画图的引脚类型。`Size2D()` 只取水平速度，跳跃时的垂直速度不会让地面移动动画加速。
+`CachedCharacter` 保持 `private`（不加 `BlueprintReadOnly`），从类型层面阻断蓝图反向调用 `ASlashCharacter` 的状态修改接口。
 
-`BlueprintReadOnly` 让动画蓝图读取参数，但不能直接对这些属性赋值；`Transient` 表示这些运行时数据不作为资产状态保存。状态的来源仍然是角色，AnimInstance 保存供动画图使用的当前快照。
+## 3. 两阶段更新生命周期
 
-另外一个属性 `SlashCharacter` 是 `ASlashCharacter` 引用，用于缓存当前拥有者，并供现有攻击结束通知访问角色。它不再要求拥有者必须是某个具体角色蓝图。
+1. `NativeInitializeAnimation()`：在游戏线程采集初始快照并立即计算一次派生状态，确保首帧一致。
+2. `NativeUpdateAnimation()`（Game Thread）：仅执行 `GatherCharacterSnapshot()`，从 `ASlashCharacter` 和 `UCharacterMovementComponent` 读取纯数据快照（`SnapshotVelocity`、`bSnapshotIsFalling`、`SnapshotEquipState`、`SnapshotAttackState`）。
+3. `NativeThreadSafeUpdateAnimation()`（Animation Worker Thread）：仅执行 `UpdateDerivedAnimationData()`，在不接触任何 `UObject` 的前提下计算 `Speed`、`bShouldMove`、`bIsIdle`、`bIsGrounded`、`bIsAttacking`、`bEnableFootIK`、`FootIKAlpha`。
+4. `NativeUninitializeAnimation()`：清空 `CachedCharacter` 并重置快照与派生数据。
 
-## 3. 理解生命周期
+没有角色拥有者的编辑器预览会安全回退为零速度、站立、未装备、未攻击的默认状态。注意 `FAnimInstanceProxy` 会按 `GFrameCounter` 对 `NativeThreadSafeUpdateAnimation()` 去重，离线单帧自动化测试如需多次推进动画，应每步递增 `GFrameCounter`。
 
-1. `NativeInitializeAnimation()`：动画实例初始化时读取当前拥有者和数据。
-2. `NativeUpdateAnimation()`：每次动画更新时刷新四个参数。拥有者变化或引用失效时重新获取角色。
-3. `NativeUninitializeAnimation()`：动画实例解除初始化时清理角色引用并重置参数。
+## 4. `ABP_SlashCharacter` 蓝图结构对照
 
-没有角色拥有者的编辑器预览也会更新动画，因此不能无条件访问角色。当前实现会返回零速度、非下落、未装备、未攻击的默认值。
+相关蓝图重构由 `Scripts/Editor/refactor_anim_blueprint.py` 幂等完成，可在编辑器中逐项核对：
 
-这次只在游戏线程的原生更新中采集数据，没有把 Actor 或 MovementComponent 的读取放进 `NativeThreadSafeUpdateAnimation()`。将来需要线程优化时，应先设计数据快照，再将合适的纯计算移到工作线程。
-
-## 4. 对照编辑器检查蓝图迁移
-
-这些修改已经通过 Unreal Editor 的图编辑 API 完成，可以在编辑器中逐项对照：
-
-1. 打开 `Content/Blueprints/Characters/ABP_SlashCharacter`，在 Class Settings 中确认 Parent Class 是 `SlashAnimInstance`。
-2. 在 My Blueprint 面板启用显示继承变量，查看 C++ 提供的四个动画参数和 `SlashCharacter`。
-3. 原蓝图自己的六个变量已删除：`BP_SlashCharacter`、`Character Movement`、`Speed`、`isFalling`、`EquipState`、`AttackState`。四个动画参数现在来自父类。
-4. Event Graph 中已移除初始化、转换具体角色蓝图、缓存 MovementComponent、逐帧赋值这两条链。
-5. 状态机中的速度、下落和装备状态读取节点已接到父类属性。原 Linked Anim Graph 的 `Speed`、`isFalling` Property Access 绑定继续使用同名属性。
-6. `AnimNotify_AttackEnd → SetAttackState(NoAttacking)` 仍然存在，目标引用改为父类的 `SlashCharacter`。攻击生命周期改造不包含在这一步中。
-7. 打开 `BP_SlashCharacter`，确认 Mesh 的 Anim Class 仍是 `ABP_SlashCharacter`。
-
-将来手动迁移类似蓝图时，应先记录变量读取节点的消费者，再处理同名变量和父类，最后重新连接、编译和保存。删除变量可能同时删除它的读取节点，因此不能仅修改 Parent Class 就认为迁移完成。
+1. 打开 `Content/Blueprints/Characters/ABP_SlashCharacter`，确认 Parent Class 为 `SlashAnimInstance`，`EventGraph` 为空（0 节点，`AnimNotify_AttackEnd` 回写链已移除）。
+2. `AnimGraph` 顶层仅保留有效管线（`SportMachine` → `MainMachine` → `ABP_Echo_Foot_Trace` → `DefaultSlot` → `Output Pose`），原未连线的 `LayeredBoneBlend` 与冗余 `UseCachedPose` 已清理。
+3. 状态机过渡全部收敛为 C++ 语义布尔（命中 Anim Fast Path）：
+   - `SportMachine`：`Idle -> Run` 读取 `bShouldMove`；`Run -> Idle` 读取 `bIsIdle`。
+   - `MainMachine`：`InGround -> InSky` 读取 `isFalling`；`InSky -> InFalling` 读取 `bIsGrounded`；`InFalling -> InGround` 保留自动结束过渡，早断过渡改为 `(GetRelevantAnimTime > 0.2) && bShouldMove`（修复了原 `Speed >= 0` 恒真导致静止落地也被截断的问题）。
+4. `AM_Echo_Attack` 中保留的命名 Notify `AttackEnd` 在无蓝图事件接收时为安全空操作，攻击结束由 C++ 蒙太奇淡出委托统一接管。
+5. （后续可选）打开 `ABP_Echo_Foot_Trace`，如需进一步精简脚部子图，可将 LinkedAnimGraph 的输入由 `Speed` / `isFalling` 改为直接绑定父类的 `bEnableFootIK` / `FootIKAlpha`。
 
 ## 5. 验证
 
-本次已通过 `SlashEditor Win64 Development` 构建、三个相关蓝图的重新加载和编译，以及下面两项自动化测试（2 成功，0 警告，0 失败）。测试报告位于不纳入 Git 的 `Saved/AnimationDataMigration/Automation/index.json`。
+已完成 `SlashEditor Win64 Development` 构建（`.\Scripts\ai-build.ps1`）、`ABP_SlashCharacter` / `ABP_Echo_Foot_Trace` / `BP_SlashCharacter` 零错零警告编译，以及以下自动化测试（2 成功，0 警告，0 失败，报告位于 `Saved/Logs/AnimRefactorTests/index.json`）：
 
-自动化测试位于 `Source/Slash/Private/Tests/SlashAnimInstanceTests.cpp`，在 Session Frontend 的 Automation 页搜索 `Slash.Animation`：
+- `Slash.Animation.CharacterData`：验证两阶段更新（`NativeUpdateAnimation` + `NativeThreadSafeUpdateAnimation`）、所有语义派生字段、`CachedCharacter` 对蓝图不可见、解除初始化和无拥有者预览。
+- `Slash.Animation.BlueprintIntegration`：加载 `BP_SlashCharacter` 与 `ABP_SlashCharacter`，验证 `AnimNotify_AttackEnd` 已移除、未装备禁止攻击、C++ 蒙太奇中途打断复位、C++ 蒙太奇自然淡出复位，以及移动/下落/停止下的动画图求值。
 
-- `Slash.Animation.CharacterData`：验证原生角色拥有者、水平速度、下落、装备及攻击状态更新、解除初始化和无拥有者预览。
-- `Slash.Animation.BlueprintIntegration`：加载现有角色蓝图，验证原生动画父类、动画图求值及保留的攻击结束通知。
-
-最后在 `SlashOpenWorld` 中进行人工 PIE 检查：站立和跑动切换、起跳和落地、拾取武器后的姿势、攻击后的恢复，以及斜坡和台阶上的脚部 IK。观察 Output Log，确认没有本次迁移引起的 `Accessed None` 或动画蓝图编译错误。无渲染的自动化测试不验证最终视觉效果。
+实机 PIE 建议在 `SlashOpenWorld` 目视确认：装备武器后攻击挥砍与收招恢复移动的手感、静止落地完整播放 vs 移动中落地早断的手感，以及斜坡站立脚部 IK。
 
 ## 6. 左脚斜坡 IK 示例
 
