@@ -2,6 +2,23 @@
 
 外部资源包统一放在 `Content/Assets/<资源包名>/`，保留资源包内部的目录结构。项目自己的地图、蓝图和效果继续放在对应的项目目录中。
 
+## 课程练习资源
+
+下表路径相对于内容浏览器的 `Content/Assets`。三组资源均采用 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)，源文件保留在 `SourceArt` 的同名子目录。
+
+| 用途 | 目录与资源 | 来源 |
+| --- | --- | --- |
+| 敌人 | `KayKitSkeletons/SK_SkeletonWarrior/SkeletalMeshes` 中的 `SK_SkeletonWarrior`、骨架、物理资产和 21 段动画 | Kay Lousberg 的 [Skeletons 1.0](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0/tree/15b62b9bad122f72926c10fb14d622c73819fa54) |
+| 陶罐 | `PolyHaven/CeramicPot` 下的 `GC_CeramicPot` 和 `SM_CeramicPot`，配有 1K 贴图 | Aron Łyczek 的 [Ceramic Pot](https://polyhaven.com/a/ceramic_pot) 和 [Poly Haven 许可](https://polyhaven.com/license) |
+| 木桶和木箱 | `KayKitDungeon/Breakables` 下的 `GC_Barrel`、`GC_Crate` 及对应的完整网格 | Kay Lousberg 的 [Dungeon Remastered 1.0](https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0/tree/b0ca9bd96a8072ab36a3a5464f00ed1e06a16d07) |
+| 物品 | `KayKitDungeon/Pickups` 有金币、金币堆、钥匙和两款瓶子。`KayKitDungeon/Props` 有对应静态网格和宝箱 | 同上 |
+
+给**敌人角色**的 Mesh 指定 `SK_SkeletonWarrior`，可先用 `SK_SkeletonWarrior_Idle` 预览。含头盔高约 259 厘米，若目标身高为 180 厘米，可从 0.70 倍缩放开始。重导入请用合并身体并将头盔绑定到头骨的 `SK_SkeletonWarrior.glb`。原版 `Skeleton_Warrior.glb` 保留全部 95 段动画，直接导入会拆分部件。
+
+练习**破碎**时，给 Geometry Collection 组件的 `Rest Collection` 指定 `GC_*`。陶罐、木桶和木箱分别有 12、11 和 19 个碎块，初始伤害阈值均为 5000。若跟课练习手动切割，从完整的 `SM_*` 开始。破碎由 Chaos 模拟和应变触发，掉落物由玩法逻辑生成。
+
+设置**拾取物**时，现有 `AItem` 的 `skCom` 是骨骼网格组件，可直接指定 `Pickups` 下的单骨骼模型，例如 `SK_Coin`。静态网格组件使用 `Props` 下的 `SM_Coin` 等模型。Dungeon 的 FBX 导入缩放为 50，陶罐使用原始比例。
+
 ## 下次移动资源
 
 1. 保存全部资源，并提交 Git 或备份 `Content`、`Config` 和 `.uproject`。先确认资源包需要的插件可用，资源能够正常打开。
