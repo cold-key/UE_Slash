@@ -40,7 +40,9 @@ The script uses `ai-build.ps1` to generate `Saved/Clangd/compile_commands.json` 
 
 Run **clangd: Restart language server** if the editor still uses old flags. A useful navigation check is **F12** on `this->IsBound()` in `TDynamicDelegate::ExecuteIfBound`. It should open `TScriptDelegate::IsBound` in `UObject/ScriptDelegates.h`.
 
-To silence warnings only when reading engine sources, optionally add this fragment to `%LOCALAPPDATA%\clangd\config.yaml`. Replace `<engine-root>` with the absolute engine root using forward slashes. Use a separate YAML document (`---`) if the file already has rules. This leaves Slash diagnostics and compiler errors enabled.
+To hide all clangd diagnostics, including errors and warnings, for files under a specific UE installation's `Engine/` directory, add the optional rule below to `%LOCALAPPDATA%\clangd\config.yaml`. Code navigation stays available. The rule leaves Slash diagnostics and Unreal build output unchanged.
+
+Replace `<engine-root>` with the absolute path to the directory containing `Engine/`. Use forward slashes and escape any special regex characters in the path. If the file already contains other rules, separate this rule with `---`.
 
 ```yaml
 If:
@@ -48,6 +50,7 @@ If:
 CompileFlags:
   Add: [-w]
 Diagnostics:
+  Suppress: ['*']
   UnusedIncludes: None
   MissingIncludes: None
   ClangTidy:
