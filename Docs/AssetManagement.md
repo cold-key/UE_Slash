@@ -19,6 +19,41 @@
 
 设置**拾取物**时，现有 `AItem` 的 `skCom` 是骨骼网格组件，可直接指定 `Pickups` 下的单骨骼模型，例如 `SK_Coin`。静态网格组件使用 `Props` 下的 `SM_Coin` 等模型。Dungeon 的 FBX 导入缩放为 50，陶罐使用原始比例。
 
+## 战斗特效与动作
+
+这组资源可以直接在内容浏览器中预览。武器挂点、动画通知、蒙太奇、角色蓝图和特效触发时机留在跟课时设置。项目中的名字用于查找练习素材，和课程视频里的资源名可能不同。
+
+### Niagara 特效
+
+在 `Content/Effects/Combat` 中按下表查找。5 个系统使用引擎自带的 Niagara 模块和项目内的发光材质，材质位于同目录的 `Materials` 文件夹。
+
+| 系统 | 用法 |
+| --- | --- |
+| `NS_WeaponTrail` | 金色 Ribbon 拖尾，宽约 31 厘米，每段保留约 0.16 秒。预览时移动系统才能看到轨迹。跟课时让发射点随剑刃中前段移动，在挥击窗口开启，结束时停发。 |
+| `NS_WeaponEmbers` | 随武器移动的橙色余烬，适合持续播放。 |
+| `NS_HitSpark` | 瞬发的金属火花和闪光，适合在命中点播放。 |
+| `NS_Soul` | 蓝色光核和上浮微粒，适合跟随灵魂拾取物。 |
+| `NS_Pickup` | 瞬发的金色拾取光点，适合拾取瞬间播放。 |
+
+拖尾采用单个移动发射点。先把特效组件沿剑身偏移到合适位置，或者自己添加剑刃插槽。它不读取剑根和剑尖两个点。课程中使用 `UParticleSystem` 的字段可继续选用原有的血液粒子，使用 `UNiagaraSystem` 的字段才可选择这组新特效。
+
+### 战斗动画
+
+`Content/Animations/Combat` 下都是独立的 Animation Sequence。先按骨架选目录，Echo 和骷髅的动画不能直接互换。表中省略了 `A_Echo_` 和 `A_Skeleton_` 前缀。
+
+| 目录 | 动画 | 跟课提示 |
+| --- | --- | --- |
+| `Echo` 和 `Skeleton` | `Hit_FromFront`、`Hit_FromBack`、`Hit_FromLeft`、`Hit_FromRight` | 名称表示攻击从哪侧来。做区段时可依次用 `FromFront`、`FromBack`、`FromLeft`、`FromRight`。 |
+| `Echo` | `DrawSword`、`SheatheSword`、`SwordIdle`、`Block` | 拔剑和收剑各 1.3 秒。可从第 19～20 帧（约 0.65 秒）附近检查右手和背部的交接位置。 |
+| `Echo` | `RollForward_RM`、`RollForward_InPlace`、`Death_Back` | 前滚有约 2 米根位移和原地两版。已由代码控制移动时可用原地版，避免重复位移。 |
+| `Echo` | `2H_Idle`、`2H_Chop`、`2H_Diagonal`、`2H_Thrust` | 双手武器待机、下劈、斜劈和突刺。握距按长柄武器设计，需根据武器调整挂点。 |
+| `Skeleton` | `Dodge_Forward_RM`、`Dodge_Left_RM`、`Dodge_Right_RM`、`Death_B` | 补充原有的后闪和死亡动作。`_RM` 表示动画资产已启用根运动。 |
+| `Skeleton` | `2H_Idle`、`2H_Chop`、`2H_Slice`、`2H_Spin`、`2H_Stab` | 骷髅战士的双手武器待机和四种攻击。 |
+
+Echo 的拔剑和收剑取自 KinemIQ 的 [Sword Enter](https://kinemiq.app/animations/sword-enter/) 与 [Sword Exit](https://kinemiq.app/animations/sword-exit/)。持剑待机、格挡、前滚和死亡取自 [KinemIQ 免费动作包](https://huggingface.co/datasets/Kinemiq/free-game-animations/tree/6a6edb571a1be3441d777298aa0e6eb078228d94)。这些动作源自 Quaternius 的 [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)，以 CC0 1.0 发布。6 个 GLB 原件保存在 `SourceArt/KinemIQ`，使用时直接选已适配 Echo 的动画序列。
+
+骷髅的闪避、死亡和双手武器动作来自本项目已保存的 KayKit 原件 `SourceArt/KayKitSkeletons/Skeleton_Warrior.glb`。两套四向受击和 Echo 双手动作以项目中各自的待机姿势为基础制作。
+
 ## 下次移动资源
 
 1. 保存全部资源，并提交 Git 或备份 `Content`、`Config` 和 `.uproject`。先确认资源包需要的插件可用，资源能够正常打开。
